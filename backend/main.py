@@ -1,4 +1,5 @@
 from io import BytesIO
+import json
 import os
 import re
 import time
@@ -155,6 +156,34 @@ def parse_coordinate(value, is_lat: bool) -> float:
     if sign_str == "-" or deg < 0:
         return -magnitude
     return magnitude
+
+
+def build_geojson(df: pd.DataFrame, out_df: pd.DataFrame, lat_col, lon_col) -> str:
+    """Build a GeoJSON FeatureCollection (RFC 7946) with one Point per row.
+
+    Geometry always uses the numeric decimal degrees in df, in [lon, lat] order,
+    even when the user chose DMS output. Properties are every column of out_df,
+    so lat/lon appear there in the chosen output format (DD or DMS text).
+    """
+    # NaN -> None (JSON null) and numpy scalars -> plain Python values.
+    props_df = out_df.astype(object).where(pd.notna(out_df), None)
+    props_df.columns = [str(c) for c in props_df.columns]
+    records = props_df.to_dict("records")
+
+    features = []
+    for (_, row), props in zip(df.iterrows(), records):
+        features.append({
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [float(row[lon_col]), float(row[lat_col])],
+            },
+            "properties": props,
+        })
+
+    collection = {"type": "FeatureCollection", "features": features}
+    # default=str covers Excel dates/timestamps and any other non-JSON values.
+    return json.dumps(collection, ensure_ascii=False, default=str)
 
 
 app = FastAPI(title="CoordClean", version="1.4")
