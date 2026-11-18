@@ -20,6 +20,8 @@ frontend_base_url = os.getenv(
     "FRONTEND_BASE_URL", "http://127.0.0.1:5500/frontend").rstrip("/")
 cors_origin = os.getenv("CORS_ORIGIN", "").strip()
 stripe_price_id = os.getenv("STRIPE_PRICE_ID")
+# One-time $2.99 price for the premium GIS export (GeoJSON in v1.4).
+stripe_gis_export_price_id = os.getenv("STRIPE_GIS_EXPORT_PRICE_ID")
 stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
 
 # Paid conversions: csv_text is held here until GET /download verifies Stripe payment.
@@ -155,7 +157,7 @@ def parse_coordinate(value, is_lat: bool) -> float:
     return magnitude
 
 
-app = FastAPI(title="CoordClean", version="1.3")
+app = FastAPI(title="CoordClean", version="1.4")
 
 # Local dev: localhost regex. Production: set CORS_ORIGIN to your frontend URL (e.g. https://coordly.app).
 cors_middleware_kwargs = {

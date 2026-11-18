@@ -38,6 +38,7 @@ Create a file at `backend/.env` (copy from `backend/.env.example`; it's gitignor
 ```
 STRIPE_SECRET_KEY=sk_test_...
 STRIPE_PRICE_ID=price_...
+STRIPE_GIS_EXPORT_PRICE_ID=price_...
 FRONTEND_BASE_URL=http://127.0.0.1:5500/frontend
 FREE_ROW_LIMIT=10
 ```
@@ -46,6 +47,7 @@ What those are:
 
 - `STRIPE_SECRET_KEY` — test key from Stripe Dashboard → Developers → API keys (`sk_test_...` for local dev)
 - `STRIPE_PRICE_ID` — one-time product Price ID from Stripe Dashboard → Products (`price_...`)
+- `STRIPE_GIS_EXPORT_PRICE_ID` — one-time $2.99 Price ID for the premium GIS export, GeoJSON (`price_...`)
 - `FRONTEND_BASE_URL` — where Stripe sends the user after checkout
 - `FREE_ROW_LIMIT` — row count before the paywall kicks in (defaults to 10 if omitted)
 - `CORS_ORIGIN` — only needed in production; set to your live frontend URL on Render (see Deploy section)
@@ -78,7 +80,7 @@ Short version:
 
 Production env vars on Render:
 
-- `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `FRONTEND_BASE_URL`, `CORS_ORIGIN`, `FREE_ROW_LIMIT`
+- `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_GIS_EXPORT_PRICE_ID`, `FRONTEND_BASE_URL`, `CORS_ORIGIN`, `FREE_ROW_LIMIT`
 
 Render free tier spins down when idle (slow first request) and restarts wipe in-memory paid jobs — users re-convert if that happens.
 
