@@ -6,7 +6,7 @@
     <title>Coordly – Convert Coordinates Between DMS and Decimal Degrees</title>
     <meta
       name="description"
-      content="Free for small files. Online tool to convert CSV and Excel coordinate files between decimal degrees (DD) and degrees/minutes/seconds (DMS), with an instant map preview."
+      content="Convert CSV and Excel coordinates between decimal degrees and DMS. Preview points on a map, download CSV or export GeoJSON for GIS software."
     />
     <meta name="author" content="SmileyGeo" />
     <meta name="robots" content="index, follow" />
@@ -50,7 +50,8 @@
           "Automatic detection of latitude/longitude columns (Latitude/Longitude, Lat/Lon, Y/X)",
           "Interactive map preview of converted points",
           "Validation of invalid or out-of-range coordinate values",
-          "Download cleaned coordinates as CSV"
+          "Download cleaned coordinates as CSV",
+          "GeoJSON export for GIS software (premium)"
         ],
         "keywords": "GIS, coordinate converter, DMS to decimal degrees, decimal degrees to DMS, latitude longitude, CSV coordinates, map preview, geospatial",
         "creator": { "@type": "Organization", "name": "SmileyGeo" }
@@ -91,13 +92,24 @@
 
       <div id="paywall" class="paywall hidden">
         <p class="paywall-message">
-          This file has more than 10 rows. Unlock the full download with a one-time
+          This file has more than 10 rows. Unlock the CSV download with a one-time
           payment.
         </p>
         <button type="button" id="stripePayBtn" class="stripe-pay-btn">
-          Pay to download
+          Pay to download CSV
         </button>
       </div>
+
+      <button type="button" id="geojsonBtn" disabled aria-haspopup="dialog" aria-controls="geojsonPremium">Download GeoJSON</button>
+      <dialog id="geojsonPremium" aria-labelledby="geojsonTitle">
+        <!-- Keep the price in sync with STRIPE_GIS_EXPORT_PRICE_ID. -->
+        <h2 id="geojsonTitle">Premium Download for $2.99</h2>
+        <p class="paywall-message">This one-time payment unlocks the GeoJSON file for this conversion.</p>
+        <form method="dialog">
+          <button type="submit">Cancel</button>
+          <button type="button" id="geojsonPayBtn" class="stripe-pay-btn">Continue to Stripe</button>
+        </form>
+      </dialog>
 
       <button id="HelpBtn">Help</button>
       <div id="helpText" class="hidden">
@@ -106,7 +118,8 @@
             <li>Upload your CSV or XLSX file. The app will detect columns called "Latitude" and "Longitude", "Lat" and "Lon", or "Y" and "X".</li>
             <li>Select the output format</li>
             <li>Click the Convert button</li>
-            <li>Download the cleaned CSV file</li>
+            <li>Download the cleaned CSV file.</li>
+            <li>Optional: Download GeoJSON (premium, $2.99) for GIS software.</li>
           <p>Note: DMS output will be in the format of "40°26'46.4\"N 79°58'56.3\"W"</p>
           </ol>
         </p>

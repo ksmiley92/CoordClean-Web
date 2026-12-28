@@ -3,6 +3,7 @@ import json
 import os
 import re
 import time
+from typing import Literal
 from uuid import uuid4
 
 import pandas as pd
@@ -25,12 +26,12 @@ stripe_price_id = os.getenv("STRIPE_PRICE_ID")
 stripe_gis_export_price_id = os.getenv("STRIPE_GIS_EXPORT_PRICE_ID")
 stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
 
-# Paid conversions: csv_text is held here until GET /download verifies Stripe payment.
+# Keep both exports server-side for the lifetime of each conversion.
 jobs = {}
 
 
 def cleanup_expired_jobs() -> None:
-    """Remove paid-tier jobs older than job_ttl_seconds from the in-memory store."""
+    """Remove expired conversions from the in-memory store."""
     now = time.time()
     expired = [
         job_id
@@ -41,13 +42,12 @@ def cleanup_expired_jobs() -> None:
         del jobs[job_id]
 
 
-def store_job(csv_text: str, filename: str) -> str:
-    """Save a paid conversion's CSV and return a new job_id for checkout and download."""
+def store_job(csv_text: str, geojson_text: str, basename: str) -> str:
     cleanup_expired_jobs()
     job_id = str(uuid4())
     jobs[job_id] = {
-        "csv_text": csv_text,
-        "filename": filename,
+        "csv": {"csv_text": csv_text, "filename": f"{basename}.csv"},
+        "geojson": {"geojson_text": geojson_text, "filename": f"{basename}.geojson"},
         "created_at": time.time(),
     }
     return job_id
@@ -59,18 +59,19 @@ def get_job(job_id: str):
     return jobs.get(job_id)
 
 
-def create_checkout_url(job_id: str) -> str:
+def create_checkout_url(job_id: str, product: Literal["csv", "geojson"]) -> str:
     """Start a Stripe Checkout Session for this job and return the hosted payment URL."""
-    if not stripe.api_key or not stripe_price_id:
+    price_id = {"csv": stripe_price_id, "geojson": stripe_gis_export_price_id}[product]
+    if not stripe.api_key or not price_id:
         raise HTTPException(
             status_code=503,
-            detail="Payment is not configured. Set STRIPE_SECRET_KEY and STRIPE_PRICE_ID in backend/.env.",
+            detail=f"Payment is not configured for {product} export.",
         )
     try:
         session = stripe.checkout.Session.create(
             mode="payment",
-            line_items=[{"price": stripe_price_id, "quantity": 1}],
-            metadata={"job_id": job_id},
+            line_items=[{"price": price_id, "quantity": 1}],
+            metadata={"job_id": job_id, "product": product},
             success_url=f"{frontend_base_url}/?session_id={{CHECKOUT_SESSION_ID}}&job_id={job_id}",
             cancel_url=f"{frontend_base_url}/?cancelled=1",
         )
@@ -205,7 +206,7 @@ async def convert(
     file: UploadFile = File(...),
     output_format: str = Form(...),
 ):
-    """Parse a CSV/XLSX upload, return map points, and either csv_text (free) or a Stripe checkout URL (paid)."""
+    """Save both exports and return a job ID, map points and either CSV text or CSV checkout."""
     output_format = output_format.lower()
     if output_format not in {"dd", "dms"}:
         raise HTTPException(
@@ -304,12 +305,12 @@ async def convert(
 
     stem = re.sub(r"\.(csv|xlsx)$", "", filename,
                   flags=re.IGNORECASE) or "coordclean"
-    download_name = f"{stem}_{output_format}.csv"
+    basename = f"{stem}_{output_format}"
+    job_id = store_job(csv_text, build_geojson(df, out_df, lat_col, lon_col), basename)
     row_count = len(out_df)
 
     if row_count > free_row_limit:
-        job_id = store_job(csv_text, download_name)
-        checkout_url = create_checkout_url(job_id)
+        checkout_url = create_checkout_url(job_id, "csv")
         return {
             "points": points,
             "row_count": row_count,
@@ -322,10 +323,18 @@ async def convert(
     return {
         "points": points,
         "csv_text": csv_text,
-        "filename": download_name,
+        "filename": f"{basename}.csv",
+        "job_id": job_id,
         "row_count": row_count,
         "dropped_count": dropped_count,
     }
+
+
+@app.post("/checkout")
+async def checkout(job_id: str, product: Literal["geojson"]):
+    if get_job(job_id) is None:
+        raise HTTPException(status_code=404, detail="Conversion job not found or expired.")
+    return {"checkout_url": create_checkout_url(job_id, product)}
 
 
 @app.get("/download")
@@ -333,7 +342,7 @@ async def download(
     job_id: str = Query(...),
     session_id: str = Query(...),
 ):
-    """Verify Stripe payment for a job_id, then return the withheld csv_text and filename."""
+    """Release only the export identified by the paid Stripe session."""
     if not stripe.api_key:
         raise HTTPException(
             status_code=503,
@@ -354,9 +363,12 @@ async def download(
     if session.payment_status != "paid":
         raise HTTPException(status_code=402, detail="Payment not completed.")
 
-    metadata_job_id = session.metadata["job_id"] if session.metadata else None
-    if metadata_job_id != job_id:
+    metadata = session.metadata or {}
+    if "job_id" not in metadata or metadata["job_id"] != job_id:
         raise HTTPException(
             status_code=403, detail="Payment session does not match this conversion.")
 
-    return {"csv_text": job["csv_text"], "filename": job["filename"]}
+    if "product" not in metadata or metadata["product"] not in ("csv", "geojson"):
+        raise HTTPException(status_code=403, detail="Invalid payment product.")
+    product = metadata["product"]
+    return {"product": product, **job[product]}

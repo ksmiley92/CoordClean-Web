@@ -1,7 +1,6 @@
 // backend URLs Config
-const backendUrl = "https://coordly-api.onrender.com/convert";
-const backendDownloadUrl = "https://coordly-api.onrender.com/download";
-const freeRowLimit = 10;
+const localPreview = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+const apiBase = localPreview ? "http://127.0.0.1:8000" : "https://coordly-api.onrender.com";
 
 // initialize the map
 const map = L.map("map").setView([39.5, -98.35], 4);
@@ -24,12 +23,15 @@ const helpText = document.getElementById("helpText");
 const paywall = document.getElementById("paywall");
 const stripePayBtn = document.getElementById("stripePayBtn");
 
-//state variables
+const geojsonBtn = document.getElementById("geojsonBtn");
+const geojsonPremium = document.getElementById("geojsonPremium");
+const geojsonPayBtn = document.getElementById("geojsonPayBtn");
+
 let lastCsvText = null;
+let lastGeojsonText = null;
 let lastFilename = null;
 let lastJobId = null;
 let lastCheckoutUrl = null;
-let paymentComplete = false;
 
 // set the status based on whether the conversion is successful or not
 function setStatus(message, kind) {
@@ -37,16 +39,11 @@ function setStatus(message, kind) {
   statusEl.className = kind || "";
 }
 
-// update the paywall based on whether payment is needed and whether the 
-// payment is complete
-function updatePaywall(needsPayment) {
-  if (needsPayment && !paymentComplete) {
-    paywall.classList.remove("hidden");
-    downloadBtn.disabled = true;
-  } else {
-    paywall.classList.add("hidden");
-    downloadBtn.disabled = !lastCsvText;
-  }
+function resetExports() {
+  lastCsvText = lastGeojsonText = lastFilename = lastJobId = lastCheckoutUrl = null;
+  downloadBtn.disabled = geojsonBtn.disabled = true;
+  paywall.classList.add("hidden");
+  geojsonPremium.close();
 }
 
 // render the points on the map
@@ -85,11 +82,12 @@ async function handlePaymentReturn() {
     return;
   }
 
+  convertBtn.disabled = true;
   setStatus("Verifying payment...", "info");
 
   try {
     const url =
-      backendDownloadUrl +
+      apiBase + "/download" +
       "?job_id=" +
       encodeURIComponent(jobId) +
       "&session_id=" +
@@ -102,22 +100,31 @@ async function handlePaymentReturn() {
     }
 
     const data = await response.json();
-    lastCsvText = data.csv_text;
     lastFilename = data.filename;
     lastJobId = jobId;
-    paymentComplete = true;
-    updatePaywall(false);
-    setStatus("Payment received. You can download your file.", "success");
+    if (data.product === "geojson" && data.geojson_text) {
+      lastGeojsonText = data.geojson_text;
+      geojsonBtn.removeAttribute("aria-haspopup");
+    } else if (data.product === "csv" && data.csv_text) {
+      lastCsvText = data.csv_text;
+      downloadBtn.disabled = false;
+    } else {
+      throw new Error("Missing paid export.");
+    }
+    geojsonBtn.disabled = false;
+    setStatus(`Payment received. Download your ${lastGeojsonText ? "GeoJSON" : "CSV"} file.`, "success");
     history.replaceState(null, "", window.location.pathname);
   } catch (err) {
     setStatus(err.message, "error");
     history.replaceState(null, "", window.location.pathname);
+  } finally {
+    convertBtn.disabled = false;
   }
 }
 
-// convert the uploaded file. Quit if none chosen. Set status to converting. 
-// Disable convert button. Reset payment complete. Reset job ID. Reset checkout URL.
 convertBtn.addEventListener("click", async () => {
+  resetExports();
+  geojsonBtn.setAttribute("aria-haspopup", "dialog");
   const file = fileInput.files[0];
   if (!file) {
     setStatus("Please choose a CSV or XLSX file first.", "error");
@@ -126,16 +133,13 @@ convertBtn.addEventListener("click", async () => {
 
   setStatus("Converting...", "info");
   convertBtn.disabled = true;
-  paymentComplete = false;
-  lastJobId = null;
-  lastCheckoutUrl = null;
 
   const formData = new FormData();
   formData.append("file", file);
   formData.append("output_format", outputFormat.value);
 
   try {
-    const response = await fetch(backendUrl, {
+    const response = await fetch(apiBase + "/convert", {
       method: "POST",
       body: formData,
     });
@@ -148,16 +152,15 @@ convertBtn.addEventListener("click", async () => {
     const data = await response.json();
     renderPoints(data.points || []);
 
+    lastJobId = data.job_id;
+    geojsonBtn.disabled = false;
     if (data.needs_payment) {
-      lastCsvText = null;
-      lastFilename = null;
-      lastJobId = data.job_id;
       lastCheckoutUrl = data.checkout_url;
-      updatePaywall(true);
+      paywall.classList.remove("hidden");
     } else {
       lastCsvText = data.csv_text;
       lastFilename = data.filename;
-      updatePaywall(false);
+      downloadBtn.disabled = false;
     }
 
     if (data.dropped_count > 0) {
@@ -175,13 +178,7 @@ convertBtn.addEventListener("click", async () => {
     }
   } catch (err) {
     markersLayer.clearLayers();
-    lastCsvText = null;
-    lastFilename = null;
-    lastJobId = null;
-    lastCheckoutUrl = null;
-    paymentComplete = false;
-    paywall.classList.add("hidden");
-    downloadBtn.disabled = true;
+    resetExports();
     setStatus(err.message, "error");
   } finally {
     convertBtn.disabled = false;
@@ -197,23 +194,48 @@ stripePayBtn.addEventListener("click", () => {
   }
 });
 
-// download the cleaned CSV file
-downloadBtn.addEventListener("click", () => {
-  if (!lastCsvText) {
-    setStatus("Convert a file first.", "error");
-    return;
-  }
-  if (!paywall.classList.contains("hidden") && !paymentComplete) {
-    setStatus("Payment required for files over 10 rows.", "error");
-    return;
-  }
-  const blob = new Blob([lastCsvText], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
+function downloadText(text, filename, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = lastFilename || "coordclean.csv";
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+downloadBtn.addEventListener("click", () => {
+  if (lastCsvText) downloadText(lastCsvText, lastFilename || "coordclean.csv", "text/csv");
+});
+
+geojsonBtn.addEventListener("click", () => {
+  if (lastGeojsonText) {
+    downloadText(lastGeojsonText, lastFilename || "coordclean.geojson", "application/geo+json");
+  } else {
+    geojsonPremium.showModal();
+  }
+});
+
+geojsonPayBtn.addEventListener("click", async () => {
+  geojsonPremium.close();
+  if (!lastJobId) {
+    setStatus("GeoJSON checkout is unavailable. The server returned no conversion ID.", "error");
+    return;
+  }
+  geojsonPayBtn.disabled = convertBtn.disabled = true;
+  setStatus("Opening GeoJSON checkout...", "info");
+  try {
+    const params = new URLSearchParams({ job_id: lastJobId, product: "geojson" });
+    const response = await fetch(`${apiBase}/checkout?${params}`, { method: "POST" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.checkout_url) {
+      throw new Error(data.detail || "Could not start GeoJSON checkout.");
+    }
+    window.location.href = data.checkout_url;
+  } catch (err) {
+    setStatus(err.message, "error");
+  } finally {
+    geojsonPayBtn.disabled = convertBtn.disabled = false;
+  }
 });
 
 helpBtn.addEventListener("click", () => {
