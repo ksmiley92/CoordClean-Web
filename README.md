@@ -2,7 +2,7 @@
 
 Coordly (this repo is still named CoordClean-Web) is a small web app for cleaning up GIS coordinate files. Upload a CSV or XLSX, see your points on a map, and download the cleaned result as decimal degrees or DMS.
 
-As of v1.3, files with 10 rows or fewer download for free. Anything bigger than that shows a paywall — you can still preview the map, but you need to pay once through Stripe before the CSV is released.
+In v1.4, CSV downloads are free for up to 10 valid rows. Larger CSVs require payment. GeoJSON costs $2.99 for any file size. Each purchase unlocks only the selected format for that conversion.
 
 ## Running it locally
 
@@ -29,7 +29,7 @@ Then open http://127.0.0.1:5500/frontend/
 
 On Windows, stick to `127.0.0.1` instead of `localhost` — I've had browsers hang on localhost for no obvious reason.
 
-The frontend is hardcoded to talk to the backend at `http://127.0.0.1:8000`. If you change the port, update `frontend/app.js`.
+Pages served from `127.0.0.1` or `localhost` automatically use the API at `http://127.0.0.1:8000`. Hosted pages use Render.
 
 ## Stripe setup
 
@@ -52,13 +52,17 @@ What those are:
 - `FREE_ROW_LIMIT` — row count before the paywall kicks in (defaults to 10 if omitted)
 - `CORS_ORIGIN` — only needed in production; set to your live frontend URL on Render (see Deploy section)
 
-To test the paywall:
+### Test both downloads
 
-- Upload `helena_points_11.csv` from the repo root
-- Click Pay and use card `4242 4242 4242 4242` (any future expiry, any CVC)
-- After redirect, the download button should unlock
+Use a Stripe test key and two test-mode prices. Keep the GeoJSON price in sync with the button and Help text in `frontend/index.html`.
 
-For a free-tier sanity check, use `helena_points.csv` — 10 rows, no Stripe involved.
+1. Upload a CSV with Lat and Lon columns and up to 10 valid rows. Choose DMS, convert and confirm the CSV downloads for free.
+2. Click **Download GeoJSON** to show the $2.99 button. Start checkout and cancel. Confirm the cancellation message.
+3. Convert again and complete GeoJSON checkout with test card `4242 4242 4242 4242`, any future expiry and any three-digit CVC.
+4. After payment confirmation, click **Download GeoJSON**. Open the file in QGIS or ArcGIS Pro (JSON To Features). Check the point locations and all original columns. Geometry uses decimal degrees in longitude, latitude order. Coordinate properties use the selected format.
+5. Repeat with 11 valid rows and pay for CSV. Confirm the CSV downloads and GeoJSON still requires payment. Repeat with GeoJSON and confirm paid CSV stays locked.
+
+Returning from Stripe clears the map and restores only the purchased export.
 
 ## Input format
 
@@ -66,8 +70,9 @@ The app looks for lat/lon columns by header name — things like Lat/Lon, Latitu
 
 ## API
 
-- `POST /convert` — parse an upload; free tier returns `csv_text`, paid tier returns `needs_payment` and a `checkout_url`
-- `GET /download?job_id=&session_id=` — verify Stripe payment and return the withheld CSV
+- `POST /convert` returns points and a `job_id` plus either free `csv_text` or a CSV `checkout_url` with `needs_payment` set to true.
+- `POST /checkout?job_id=...&product=geojson` returns the GeoJSON `checkout_url`.
+- `GET /download?job_id=...&session_id=...` verifies payment and returns `product`, `filename` and only the purchased `csv_text` or `geojson_text`.
 
 ## Deploy
 
@@ -82,7 +87,7 @@ Production env vars on Render:
 
 - `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_GIS_EXPORT_PRICE_ID`, `FRONTEND_BASE_URL`, `CORS_ORIGIN`, `FREE_ROW_LIMIT`
 
-Render free tier spins down when idle (slow first request) and restarts wipe in-memory paid jobs — users re-convert if that happens.
+Render free tier spins down when idle (slow first request) and restarts wipe in-memory jobs — users re-convert if that happens.
 
 ## Caveats
 

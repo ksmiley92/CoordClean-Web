@@ -192,6 +192,31 @@ button:disabled {
   background: #4f46e5;
 }
 
+#geojsonPremium {
+  width: min(360px, 85vw);
+  padding: 22px;
+  background: #1e293b;
+  color: #fff;
+  border: 1px solid #475569;
+  border-radius: 12px;
+}
+
+#geojsonPremium::backdrop {
+  background: rgb(2 6 23 / 70%);
+}
+
+#geojsonTitle {
+  margin: 0 0 12px;
+  font-size: 1.25rem;
+}
+
+#geojsonPremium form {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .hidden {
   display: none;
 }
